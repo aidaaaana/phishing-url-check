@@ -1,0 +1,553 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Phishing URL Check</title>
+<meta name="claude:search" content="Веб-сервис проверки ссылок на фишинг с объяснимым машинным обучением: модель Random Forest оценивает строку адреса без открытия сайта, а SHAP показывает, какие признаки повлияли на решение. Есть пакетная проверка списка адресов, страница с результатами моделей и тест понимания объяснений. Похоже на онлайн-сканер подозрительных URL.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f7f7f8,#1d1f22);--ink:light-dark(#0d0e10,#ececee);--mut:light-dark(#555a63,#a3a8b1);--line:light-dark(#d2d4d8,#33363b);--acc:#ff4f00;--accInk:light-dark(#c23a00,#ff8a50);--up:#e0393b;--down:#2a78d6;--hi:light-dark(#b3201f,#ff7b7b);--mid:light-dark(#8a5a00,#ffc65c);--lo:light-dark(#0b6b1b,#6fdd7f);--band:#0d0e10}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-weight:600;line-height:1.08;margin:0}h1{font-size:clamp(32px,5vw,50px);letter-spacing:-.02em}h2{font-size:26px}h3{font-size:19px}
+.mono,code,input.url,textarea{font-family:"Geist Mono",ui-monospace,monospace}
+.wrap{max-width:1240px;margin:0 auto;padding:0 20px}.scroll{overflow-x:auto}
+button,.btn{font:inherit;cursor:pointer;border-radius:10px;min-height:44px;padding:0 18px;border:1px solid var(--line);background:var(--card);color:var(--ink)}
+button.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:600}
+button:focus-visible,a:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+input,textarea,select{font:inherit;font-size:16px;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.muted{color:var(--mut)}.small{font-size:13px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+header{background:var(--band);color:#f2f2f3}
+header .wrap{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:center;justify-content:space-between;padding-block:12px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:18px;color:#fff;text-decoration:none}
+nav{display:flex;flex-wrap:wrap;gap:4px}
+nav a{color:#c9ccd2;text-decoration:none;padding:10px 14px;border-radius:8px;font-size:15px;font-weight:500}
+nav a[aria-current=page]{background:#f2f2f3;color:#0d0e10}
+#status{font-size:13px;color:#9da2ab}
+</style>
+<header><div class="wrap">
+  <a class="brand" href="#check"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#ff4f00" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3z"/><path d="M9 12l2 2 4-4"/></svg>Phishing URL Check</a>
+  <nav aria-label="Разделы">
+    <a href="#check">Проверка</a><a href="#batch">Пакетная проверка</a><a href="#results">Модели и результаты</a><a href="#test">Тест понимания</a><a href="#about">О системе</a>
+  </nav>
+  <span id="status" role="status">Загрузка модели…</span>
+</div></header>
+
+<main>
+<style>
+.view{display:none;padding:36px 0 64px}.view.on{display:block}
+.lead{max-width:720px;margin:10px 0 0;font-size:17px;color:var(--mut)}
+.row{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.row input.url{flex:1 1 420px;min-height:52px;font-size:16px}
+.row button.pri{min-height:52px;padding:0 28px;font-size:16px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:12px}
+.chips button{min-height:40px;font-size:13px;font-family:"Geist Mono",monospace;border-radius:999px;padding:0 14px}
+.note{margin-top:12px;padding:10px 14px;border-radius:10px;background:light-dark(#fff3d6,#3a2c0c);color:var(--mid)}
+</style>
+<section class="view" id="v-check" aria-labelledby="h-check"><div class="wrap">
+  <h1 id="h-check">Проверка ссылки на фишинг</h1>
+  <p class="lead">Модель читает только строку адреса — сайт не открывается. Вставьте ссылку из письма или сообщения.</p>
+  <form class="row" id="checkForm">
+    <label for="url" class="small muted" style="flex-basis:100%">Подозрительная ссылка (можно «обезвреженную»: hxxps://site[.]com)</label>
+    <input class="url" id="url" autocomplete="off" spellcheck="false" value="secure-login-verify.account-update24.xyz/signin?session=8f3k2">
+    <button class="pri" type="submit" id="checkBtn">Проверить</button>
+  </form>
+  <div class="chips"><span class="small muted">Примеры (вымышленные адреса):</span><span id="examples" style="display:contents"></span></div>
+  <div id="checkMsg"></div>
+
+<style>
+.gauge{margin-top:32px;padding:28px 0 8px;border-top:1px solid var(--line)}
+.read{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 32px}
+.big{font-size:clamp(56px,10vw,96px);font-weight:600;line-height:.9;letter-spacing:-.03em;font-variant-numeric:tabular-nums}
+.verdict{font-size:26px;font-weight:600}.risk{display:inline-flex;align-items:center;gap:8px;font-weight:600;margin-top:6px}
+.scale{position:relative;height:64px;margin-top:22px}
+.track{position:absolute;left:0;right:0;top:18px;height:14px;border-radius:7px;background:linear-gradient(90deg,light-dark(#cfe9d3,#1f3a24) 0 30%,light-dark(#f6e2b0,#3b3015) 30% 70%,light-dark(#f4c9c6,#3d1d1d) 70%)}
+.tick{position:absolute;top:36px;font-size:12px;color:var(--mut);transform:translateX(-50%);font-family:"Geist Mono",monospace}
+.tick::before{content:"";position:absolute;left:50%;top:-6px;height:6px;border-left:1px solid var(--mut)}
+.ptr{position:absolute;top:4px;width:4px;height:42px;margin-left:-2px;background:var(--acc);border-radius:2px;transition:left .5s}
+.ptr::after{content:"";position:absolute;left:-6px;top:-8px;border:8px solid transparent;border-top-color:var(--acc)}
+.advice{font-size:17px;max-width:880px;margin:14px 0 0}
+.addr{font-family:"Geist Mono",monospace;font-size:14px;color:var(--mut);overflow-wrap:anywhere;margin-top:6px}
+</style>
+  <div class="gauge" id="gauge" hidden>
+    <div class="read">
+      <div><div class="verdict" id="verdict"></div><div class="risk" id="risk"></div><div class="addr" id="addr"></div></div>
+      <div style="text-align:right"><div class="big" id="pbig"></div><div class="small muted" style="margin-top:10px">вероятность фишинга · <span id="ptime"></span></div></div>
+    </div>
+    <div class="scale" aria-hidden="true"><div class="track"></div><div class="ptr" id="ptr"></div>
+      <span class="tick" style="left:0;transform:none">0%</span><span class="tick" style="left:30%">30</span><span class="tick" style="left:50%">50 · порог</span><span class="tick" style="left:70%">70</span><span class="tick" style="left:100%;transform:translateX(-100%);top:50px">100%</span></div>
+    <p class="advice" id="advice"></p>
+  </div>
+
+<style>
+.cols{display:flex;flex-wrap:wrap;gap:20px;margin-top:28px;align-items:flex-start}
+.panel{background:var(--card);border-radius:14px;padding:22px}
+.cols>.main{flex:999 1 560px}.cols>.side{flex:1 1 300px}
+.tabs{display:inline-flex;background:var(--bg);border-radius:10px;padding:4px;gap:4px}
+.tabs button{border:0;background:transparent;min-height:38px;font-size:14px;font-weight:600;color:var(--mut)}
+.tabs button[aria-selected=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 2px #0002}
+.rs{list-style:none;padding:0;margin:8px 0 18px}.rs li{display:flex;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.rs .m{font-size:12px;line-height:24px;flex:none}
+.bar{display:grid;grid-template-columns:minmax(0,210px) minmax(0,1fr) 56px;gap:10px;align-items:center;font-size:14px;padding:4px 0}
+.bar .lab{text-align:right;color:var(--mut)}.bar .tr{position:relative;height:18px}
+.bar .tr::before{content:"";position:absolute;left:45%;top:-4px;bottom:-4px;border-left:1px solid var(--mut)}
+.bar .f{position:absolute;top:2px;height:14px;border-radius:3px}
+.bar .v{font-variant-numeric:tabular-nums;font-family:"Geist Mono",monospace;font-size:13px}
+dl.kv{display:grid;grid-template-columns:auto minmax(0,1fr);gap:6px 14px;margin:12px 0}dl.kv dt{color:var(--mut);font-size:14px}dl.kv dd{margin:0;font-family:"Geist Mono",monospace;font-size:14px;overflow-wrap:anywhere}
+.chip{display:inline-block;padding:4px 12px;border-radius:999px;border:1px solid var(--line);font-size:13px;margin:0 6px 6px 0}
+table{border-collapse:collapse;width:100%;font-size:14px}th,td{padding:9px 10px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums}th{color:var(--mut);font-weight:600;font-size:13px}th:first-child,td:first-child{text-align:left}
+details summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:center}
+</style>
+  <div class="cols" id="explain" hidden>
+    <div class="panel main">
+      <div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between">
+        <h2>Почему модель так решила</h2>
+        <div class="tabs" role="tablist" aria-label="Вид объяснения">
+          <button role="tab" id="tabS" aria-selected="true">Простое объяснение</button><button role="tab" id="tabA" aria-selected="false">Для аналитика (SHAP)</button>
+        </div>
+      </div>
+      <div id="shapWait" class="muted" style="margin-top:16px">Считаю объяснение SHAP…</div>
+      <div id="simple"></div>
+      <div id="analyst" hidden></div>
+    </div>
+    <aside class="panel side">
+      <h3>Из чего состоит адрес</h3>
+      <dl class="kv" id="parts"></dl>
+      <h3 style="margin-top:8px">Заметные сигналы</h3>
+      <div id="signals" style="margin-top:10px"></div>
+      <p class="small muted">Модель получает адрес без http(s):// — так же, как при обучении.</p>
+    </aside>
+  </div>
+  <details class="panel" id="allFeat" style="margin-top:20px" hidden><summary>Все 26 признаков этого адреса</summary><div class="scroll"><table id="featTable"></table></div><p class="small muted">Медианы — по собранному командой набору (5 000 URL, 08.12.2026).</p></details>
+  <div id="history" style="margin-top:28px"></div>
+</div></section>
+
+<style>
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-top:20px}
+.stat{background:var(--card);border-radius:14px;padding:16px 18px}.stat b{display:block;font-size:34px;font-weight:600;font-variant-numeric:tabular-nums}
+.pb{height:8px;border-radius:4px;background:var(--line);overflow:hidden;width:110px;display:inline-block;vertical-align:middle;margin-right:8px}.pb i{display:block;height:100%}
+.badge{font-size:13px;font-weight:600;padding:3px 10px;border-radius:999px;white-space:nowrap}
+</style>
+<section class="view" id="v-batch" aria-labelledby="h-batch"><div class="wrap">
+  <h1 id="h-batch">Пакетная проверка</h1>
+  <p class="lead">Много адресов за раз: по одному на строку или CSV-файлом. Если в файле есть колонка с правильными ответами, сайт посчитает метрики. Всё считается в вашем браузере — файл никуда не отправляется.</p>
+  <div class="cols" style="margin-top:20px">
+    <div class="panel main"><label for="blist" style="font-weight:600">Адреса, по одному в строке</label>
+      <textarea id="blist" rows="9" style="width:100%;margin-top:8px;font-size:14px;line-height:1.7">paypa1-account-verify.com/login
+www.nu.edu.kz/admissions
+github.com/streamlit/streamlit
+free-bonus-kz.top/claim?id=8812
+docs.python.org/3/library/
+appleid.support-confirm-7731.com/verify
+www.bbc.com/news/technology
+bit.ly/3xK9qLm</textarea></div>
+    <div class="panel side" style="display:flex;flex-direction:column;gap:10px">
+      <label for="bfile" style="font-weight:600">…или CSV-файл</label>
+      <input type="file" id="bfile" accept=".csv,.txt">
+      <div id="bcols" hidden style="display:flex;flex-direction:column;gap:8px">
+        <label class="small">Колонка с адресами <select id="bucol" style="width:100%"></select></label>
+        <label class="small">Колонка с ответами (необязательно) <select id="blcol" style="width:100%"></select></label>
+        <label class="small">Значение «фишинг» <select id="bpv" style="width:100%"></select></label>
+      </div>
+      <button class="pri" id="brun">Проверить все</button>
+      <span class="small muted">До 20 000 адресов.</span>
+    </div>
+  </div>
+  <div id="bout"></div>
+</div></section>
+
+<section class="view" id="v-results" aria-labelledby="h-res"><div class="wrap" id="resWrap">
+  <h1 id="h-res">Random Forest: F1 0,874 внутри данных, 0,62–0,71 на чужом источнике</h1>
+  <p class="lead">16 990 URL без дубликатов, разбиение по доменам: 13 829 для обучения и 3 161 для теста, общих доменов нет. Один запуск, одно зерно.</p>
+</div></section>
+
+<section class="view" id="v-test" aria-labelledby="h-test"><div class="wrap" id="testWrap"></div></section>
+
+<section class="view" id="v-about" aria-labelledby="h-about"><div class="wrap" style="max-width:900px">
+  <h1 id="h-about">Как устроена система</h1>
+  <p class="lead">Дипломный проект «Development of a Phishing URL Detection System Based on Explainable Machine Learning». Команда: Aidana Shertay, Aruzhan Balgabai, Aidar Baimbet. Руководитель: Dinara Akimova. School of Cybersecurity, Astana IT University.</p>
+  <h2 style="margin-top:32px">От ссылки до объяснения</h2>
+  <ol style="padding-left:22px">
+    <li><b>Ввод.</b> Сайт по ссылке не открывается: анализируется только строка адреса.</li>
+    <li><b>Подготовка</b> как при обучении: восстанавливаются «обезвреженные» записи (hxxp, [.]), удаляется схема http(s)://, чтобы она не выдавала источник данных.</li>
+    <li><b>26 признаков</b> из строки: длины частей адреса, количество символов, доля цифр и букв, поддомены, IP вместо домена, сокращатели ссылок, слова-приманки, энтропия имени домена и адреса.</li>
+    <li><b>Модель</b> — Random Forest, лучший из трёх (RF, XGBoost, LightGBM) по F1 на тесте с разбиением по доменам. На сайте — та же конфигурация, переобученная локально с подбором гиперпараметров: подбор выбрал 500 деревьев (в основном запуске — 200), F1 0,879 против 0,874 в отчёте.</li>
+    <li><b>Объяснение</b> — точные значения SHAP (алгоритм TreeSHAP): вклад каждого признака в вероятность фишинга. Показывается простым текстом и графиком для аналитика.</li>
+  </ol>
+  <h2 style="margin-top:28px">Модель работает прямо в браузере</h2>
+  <p>Демо-модель (500 деревьев, ≈ 1,08 млн узлов) перенесена на сайт без упрощений. Расчёт признаков, вероятности и SHAP сверен с исходным кодом на Python на 5 019 адресах: признаки совпадают полностью, вероятности — с точностью до 10⁻⁸, SHAP — до 10⁻⁹. Сверку можно повторить скриптом <code>tools/verify_web_engine.py</code> в репозитории. Ссылки, которые вы проверяете, никуда не отправляются.</p>
+  <h2 style="margin-top:28px">Какие пробелы из обзора литературы закрывает прототип</h2>
+  <div class="scroll"><table class="stack"><thead><tr><th>Пробел</th><th style="text-align:left">Что сделано</th></tr></thead><tbody>
+    <tr><td>Объяснения редко проверяют на людях</td><td style="text-align:left">Встроенный тест понимания для будущего исследования с участниками (запланировано на апрель): два вида объяснений, случайное назначение, цель H4 — не меньше 70% правильных ответов</td></tr>
+    <tr><td>Утечка данных при проверке</td><td style="text-align:left">Дубликаты удалены, разбиение по доменам; сайт готовит адрес точно так же, как при обучении</td></tr>
+    <tr><td>Объяснения не сравнивают между наборами</td><td style="text-align:left">Перенос между источниками и согласованность SHAP трёх моделей — во вкладке результатов</td></tr>
+    <tr><td>Объяснения должны быть быстрыми</td><td style="text-align:left">Вероятность — за миллисекунды, SHAP — меньше чем за секунду</td></tr>
+  </tbody></table></div>
+  <h2 style="margin-top:28px">Ограничения</h2>
+  <ul style="padding-left:22px"><li>Модель видит только адрес, а не содержимое страницы, возраст или репутацию домена.</li><li>На данных из другого источника качество падает (F1 0,60–0,73).</li><li>Результаты получены в одном запуске с одним зерном; усреднение по нескольким запланировано.</li><li>Исследование с участниками ещё не проводилось: тест понимания встроен для него заранее.</li><li>Типичные значения в объяснениях посчитаны по собранному командой набору, а не по всей обучающей выборке.</li></ul>
+  <img src="fig_architecture.png" alt="Архитектура: офлайн-обучение и онлайн-прототип" style="width:100%;border-radius:12px;margin-top:20px;background:#fff">
+  <p class="small muted">Код: github.com/aidarbaimbet-svg/phishing-url-xa</p>
+</div></section>
+</main>
+
+<script src="engine.js"></script>
+<script>
+{
+const E = window.PhishEngine;
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const pct = (p, d = 1) => (p * 100).toFixed(d).replace('.', ',') + '%';
+const C = E.COLUMNS;
+const NAMES = {url_length:'Длина адреса',hostname_length:'Длина имени домена',path_length:'Длина пути',query_length:'Длина параметров (?…)',num_dots:'Количество точек',num_hyphens:'Количество дефисов',num_underscores:'Количество подчёркиваний',num_slashes:'Количество слэшей /',num_at:'Символ @',num_question:'Символ ?',num_equals:'Символ =',num_ampersand:'Символ &',num_percent:'Символ % (кодирование)',num_digits:'Количество цифр',digit_ratio:'Доля цифр',letter_ratio:'Доля букв',num_subdomains:'Количество поддоменов',tld_length:'Длина зоны (.com, .xyz…)',has_ip_host:'IP-адрес вместо домена',uses_https:'HTTPS (не используется)',has_port:'Указан порт',is_shortener:'Сокращатель ссылок',num_keywords:'Слова-приманки (login, verify…)',host_entropy:'Случайность имени домена',url_entropy:'Случайность всего адреса',double_slash_in_path:'Двойной слэш в пути'};
+const BIN = {has_ip_host:['Вместо имени сайта указан IP-адрес','Используется имя домена, а не IP-адрес'],is_shortener:['Сокращённая ссылка — настоящий адрес скрыт','Не сокращённая ссылка'],has_port:['Указан нестандартный порт','Порт не указан'],double_slash_in_path:['В пути есть «//» — возможна переадресация','В пути нет «//»'],uses_https:['HTTPS','HTTPS']};
+let REF = null, RES = null, QS = null;
+const fmt = (f, v) => f === 'digit_ratio' || f === 'letter_ratio' ? Math.round(v * 100) + '%' : (f.endsWith('entropy') ? v.toFixed(2) : String(+v.toFixed(3)));
+function reason(f, v, withRef = true) {
+  if (BIN[f]) return BIN[f][v >= 1 ? 0 : 1];
+  if (f === 'num_keywords') return v ? 'Слова-приманки (login, verify, secure…): ' + v : 'Нет слов-приманок вроде login или verify';
+  let t = NAMES[f] + ': ' + fmt(f, v);
+  if (withRef && REF && REF[f] && REF[f][0] !== REF[f][1]) t += ' (обычно у легитимных ' + fmt(f, REF[f][0]) + ', у фишинговых ' + fmt(f, REF[f][1]) + ')';
+  return t;
+}
+const band = (p) => p >= .7 ? 'hi' : (p >= .3 ? 'mid' : 'lo');
+const BAND = { hi: ['Высокий риск', 'Не открывайте ссылку и не вводите на сайте пароли и данные карты. Перешлите её в службу безопасности.'], mid: ['Есть сомнения', 'Модель не уверена. Проверьте вручную: совпадает ли домен с официальным сайтом организации?'], lo: ['Низкий риск', 'Признаков фишинга в строке адреса мало. Но модель не видит содержимое страницы — оставайтесь внимательны.'] };
+const ICON = { hi: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 8l8 8M16 8l-8 8"/></svg>', mid: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/></svg>', lo: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg>' };
+
+/* ---------- фоновый поток с моделью ---------- */
+const worker = new Worker('worker.js');
+let ready = false, seq = 0;
+const pending = new Map();
+const readyWaiters = [];
+worker.onmessage = (ev) => {
+  const m = ev.data;
+  if (m.type === 'progress') { $('status').textContent = 'Загрузка модели… ' + Math.min(100, Math.round(m.got / m.total * 100)) + '%'; return; }
+  if (m.type === 'ready') { ready = true; $('status').textContent = 'Модель готова · 500 деревьев · работает в браузере'; readyWaiters.splice(0).forEach((f) => f()); return; }
+  if (m.type === 'loadError') { $('status').textContent = 'Модель не загрузилась: ' + m.message; return; }
+  const h = pending.get(m.id); if (h) h(m);
+};
+const whenReady = () => ready ? Promise.resolve() : new Promise((r) => readyWaiters.push(r));
+function ask(msg, onMsg) { const id = ++seq; pending.set(id, onMsg); worker.postMessage(Object.assign({ id }, msg)); return id; }
+fetch('ref.json').then((r) => r.json()).then((j) => { REF = j; }).catch(() => {});
+
+/* ---------- маршруты ---------- */
+const VIEWS = ['check', 'batch', 'results', 'test', 'about'];
+function route() {
+  const v = VIEWS.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'check';
+  VIEWS.forEach((x) => $('v-' + x).classList.toggle('on', x === v));
+  document.querySelectorAll('nav a').forEach((a) => { if (a.getAttribute('href') === '#' + v) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  if (v === 'results') renderResults();
+  if (v === 'test') renderTest();
+}
+addEventListener('hashchange', route);
+
+/* ---------- проверка одной ссылки ---------- */
+const EXAMPLES = ['secure-login-verify.account-update24.xyz/signin?session=8f3k2', 'www.wikipedia.org/wiki/Astana', 'kz-bonus-free-wallet.top/claim?id=99812&ref=tg', 'hxxp://192.168.4[.]21/bank/login.php', 'github.com/streamlit/streamlit/issues'];
+$('examples').innerHTML = EXAMPLES.map((u, i) => '<button type="button" data-i="' + i + '">' + esc(u.length > 34 ? u.slice(0, 33) + '…' : u) + '</button>').join('');
+$('examples').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $('url').value = EXAMPLES[+b.dataset.i]; runCheck(); });
+$('checkForm').addEventListener('submit', (e) => { e.preventDefault(); runCheck(); });
+let current = null, view = 'simple';
+function setTab(t) { view = t; $('tabS').setAttribute('aria-selected', t === 'simple'); $('tabA').setAttribute('aria-selected', t === 'shap'); $('simple').hidden = t !== 'simple'; $('analyst').hidden = t !== 'shap'; }
+$('tabS').onclick = () => setTab('simple'); $('tabA').onclick = () => setTab('shap');
+function hist() { try { return JSON.parse(localStorage.getItem('pc_hist') || '[]'); } catch (e) { return []; } }
+function pushHist(u, p) { try { const h = hist().filter((x) => x.u !== u); h.unshift({ u, p }); localStorage.setItem('pc_hist', JSON.stringify(h.slice(0, 8))); } catch (e) {} renderHist(); }
+function renderHist() {
+  const h = hist(); if (!h.length) { $('history').innerHTML = ''; return; }
+  $('history').innerHTML = '<h3>Последние проверки</h3><div style="margin-top:10px">' + h.map((x, i) => '<button type="button" class="chip" data-h="' + i + '" style="min-height:40px;background:var(--card)">' + ICON[band(x.p)].replace('width="18"', 'width="14"').replace('height="18"', 'height="14"') + ' <span class="mono">' + esc(x.u.length > 40 ? x.u.slice(0, 39) + '…' : x.u) + '</span> · ' + pct(x.p, 0) + '</button>').join('') + '</div>';
+}
+$('history').addEventListener('click', (e) => { const b = e.target.closest('[data-h]'); if (!b) return; $('url').value = hist()[+b.dataset.h].u; runCheck(); });
+renderHist();
+
+async function runCheck() {
+  const raw = $('url').value;
+  const s = E.refang(raw);
+  $('checkMsg').innerHTML = '';
+  if (!s) { $('checkMsg').innerHTML = '<div class="note">Введите адрес.</div>'; return; }
+  if (/\s/.test(s)) { $('checkMsg').innerHTML = '<div class="note">В адресе есть пробелы — проверьте, что вставлена одна ссылка.</div>'; return; }
+  const mi = E.prepare(raw), parts = E.parts(mi);
+  if (!/\./.test(parts.host)) $('checkMsg').innerHTML = '<div class="note">Не похоже на адрес сайта (нет домена с точкой). Результат может быть неточным.</div>';
+  if (!ready) { $('status').textContent = 'Подождите, модель ещё загружается…'; await whenReady(); }
+  const f = E.extract(mi);
+  current = { raw, mi, parts, f, p: null, shap: null };
+  const me = current;
+  $('checkBtn').disabled = true;
+  ask({ type: 'check', url: raw }, (m) => {
+    if (me !== current) return;
+    if (m.type === 'prob') { me.p = m.p; me.ms = m.ms; showProb(me); pushHist(mi, m.p); }
+    if (m.type === 'shap') { me.shap = m.shap; me.shapMs = m.ms; showShap(me); $('checkBtn').disabled = false; }
+    if (m.type === 'error') { $('checkMsg').innerHTML = '<div class="note">Ошибка: ' + esc(m.message) + '</div>'; $('checkBtn').disabled = false; }
+  });
+}
+function showProb(r) {
+  const b = band(r.p);
+  $('gauge').hidden = false;
+  $('verdict').textContent = r.p >= .5 ? 'Похоже на фишинг' : 'Похоже на легитимную ссылку';
+  $('risk').innerHTML = ICON[b] + ' ' + BAND[b][0]; $('risk').style.color = 'var(--' + b + ')';
+  $('addr').textContent = r.mi;
+  $('pbig').textContent = pct(r.p);
+  $('ptime').textContent = r.ms < 1 ? '< 1 мс' : Math.round(r.ms) + ' мс';
+  $('ptr').style.left = (r.p * 100) + '%';
+  $('advice').textContent = BAND[b][1];
+  const P = r.parts;
+  $('parts').innerHTML = [['Домен', P.host], ['Основной домен', P.domain], ['Поддомены', P.subdomains || '—'], ['Путь', P.path || '—'], ['Параметры', P.query || '—']].map((x) => '<dt>' + x[0] + '</dt><dd>' + esc(x[1]) + '</dd>').join('');
+  const sig = [];
+  if (P.keywords.length) sig.push('Слова-приманки: ' + P.keywords.join(', '));
+  if (P.ipHost) sig.push('IP-адрес вместо домена');
+  if (P.shortener) sig.push('Сокращатель ссылок');
+  if (P.at) sig.push('Символ @ в адресе');
+  if (P.port) sig.push('Порт ' + P.port);
+  if (P.digitsInHost >= 3) sig.push('Цифр в домене: ' + P.digitsInHost);
+  if (P.hyphensInHost >= 2) sig.push('Дефисов в домене: ' + P.hyphensInHost);
+  if (/^hxxp|\[\.\]/i.test(r.raw.trim())) sig.push('Обезвреженная запись распознана');
+  $('signals').innerHTML = sig.length ? sig.map((s) => '<span class="chip">' + esc(s) + '</span>').join('') : '<span class="muted">Явных «красных флагов» в строке нет.</span>';
+  $('explain').hidden = false; $('shapWait').hidden = false; $('simple').innerHTML = ''; $('analyst').innerHTML = ''; $('allFeat').hidden = true;
+}
+function showShap(r) {
+  $('shapWait').hidden = true;
+  const s = r.shap, idx = C.map((_, i) => i);
+  const pos = idx.filter((i) => s[i] > 0).sort((a, b) => s[b] - s[a]).slice(0, 3);
+  const neg = idx.filter((i) => s[i] < 0).sort((a, b) => s[a] - s[b]).slice(0, 3);
+  const li = (i, up) => '<li><span class="m" style="color:var(--' + (up ? 'up' : 'down') + ')" aria-hidden="true">' + (up ? '▲' : '▼') + '</span><span>' + esc(reason(C[i], r.f[C[i]])) + '</span></li>';
+  $('simple').innerHTML = (pos.length ? '<h3 style="margin-top:16px">Повышает риск <span class="small muted" style="font-weight:400">сначала самое важное</span></h3><ul class="rs">' + pos.map((i) => li(i, true)).join('') + '</ul>' : '') +
+    (neg.length ? '<h3>Снижает риск <span class="small muted" style="font-weight:400">сначала самое важное</span></h3><ul class="rs">' + neg.map((i) => li(i, false)).join('') + '</ul>' : '') +
+    '<p class="small muted">Типичные значения — по собранному командой набору (5 000 URL).</p>';
+  const top = idx.sort((a, b) => Math.abs(s[b]) - Math.abs(s[a])).slice(0, 10), max = Math.abs(s[top[0]]) || 1;
+  $('analyst').innerHTML = '<div style="display:flex;gap:16px;margin:16px 0 8px;font-size:13px"><span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--up)"></span> Повышает риск</span><span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--down)"></span> Снижает риск</span></div>' +
+    top.map((i) => { const v = s[i], w = Math.abs(v) / max * 45; return '<div class="bar"><span class="lab">' + NAMES[C[i]] + '</span><span class="tr"><span class="f" style="background:var(--' + (v > 0 ? 'up' : 'down') + ');' + (v > 0 ? 'left:45%' : 'right:55%') + ';width:' + w.toFixed(1) + '%"></span></span><span class="v">' + (v > 0 ? '+' : '−') + (Math.abs(v) * 100).toFixed(1) + '</span></div>'; }).join('') +
+    '<p class="small muted" style="margin-top:12px">Вклад признака в вероятность фишинга, в процентных пунктах. Модель стартует со средней оценки 50,0%; все 26 вкладов вместе дают итог ' + pct(r.p) + '. SHAP посчитан за ' + Math.round(r.shapMs) + ' мс.</p>';
+  $('featTable').innerHTML = '<thead><tr><th>Признак</th><th>Значение</th><th>Вклад, п.п.</th><th>Медиана: легитимные</th><th>Медиана: фишинг</th></tr></thead><tbody>' +
+    C.map((c, i) => [c, i]).sort((a, b) => Math.abs(s[b[1]]) - Math.abs(s[a[1]])).map(([c, i]) => '<tr><td>' + NAMES[c] + '</td><td>' + fmt(c, r.f[c]) + '</td><td>' + (s[i] * 100).toFixed(2) + '</td><td>' + (REF ? fmt(c, REF[c][0]) : '') + '</td><td>' + (REF ? fmt(c, REF[c][1]) : '') + '</td></tr>').join('') + '</tbody>';
+  $('allFeat').hidden = false;
+}
+
+/* ---------- пакетная проверка ---------- */
+let fileRows = null;
+function parseCSV(t) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i];
+    if (q) { if (c === '"') { if (t[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && t[i + 1] === '\n') i++; row.push(f); rows.push(row); row = []; f = ''; }
+    else f += c;
+  }
+  if (f || row.length) { row.push(f); rows.push(row); }
+  return rows.filter((r) => r.some((x) => x.trim()));
+}
+const opt = (v) => '<option>' + esc(v) + '</option>';
+$('bfile').addEventListener('change', async () => {
+  const file = $('bfile').files[0]; if (!file) return;
+  const rows = parseCSV(await file.text()); if (!rows.length) return;
+  const head = rows[0].map((h) => h.trim());
+  const looksHeader = head.some((h) => /^(url|urls|link|address|label|labels)$/i.test(h));
+  fileRows = { head: looksHeader ? head : head.map((_, i) => 'колонка ' + (i + 1)), data: looksHeader ? rows.slice(1) : rows };
+  const H = fileRows.head, ui = Math.max(0, H.findIndex((h) => /^(url|urls|link|address)$/i.test(h)));
+  $('bucol').innerHTML = H.map(opt).join(''); $('bucol').selectedIndex = ui;
+  $('blcol').innerHTML = opt('—') + H.map(opt).join('');
+  const li = H.findIndex((h) => /^labels?$/i.test(h)); $('blcol').selectedIndex = li >= 0 ? li + 1 : 0;
+  $('bcols').hidden = false; fillPV();
+});
+function fillPV() {
+  const li = $('blcol').selectedIndex - 1;
+  if (li < 0 || !fileRows) { $('bpv').innerHTML = ''; $('bpv').parentElement.hidden = true; return; }
+  const vals = [...new Set(fileRows.data.map((r) => (r[li] || '').trim()))].slice(0, 50);
+  $('bpv').innerHTML = vals.map(opt).join(''); $('bpv').parentElement.hidden = false;
+  const d = vals.findIndex((v) => /^(bad|phishing|phish|1|malicious)$/i.test(v)); if (d >= 0) $('bpv').selectedIndex = d;
+}
+$('blcol').addEventListener('change', fillPV);
+let lastBatch = null;
+$('brun').addEventListener('click', async () => {
+  let urls, labels = null;
+  if (fileRows) {
+    const ui = $('bucol').selectedIndex, li = $('blcol').selectedIndex - 1, pv = $('bpv').value;
+    const rows = fileRows.data.filter((r) => (r[ui] || '').trim());
+    urls = rows.map((r) => r[ui].trim()); if (li >= 0) labels = rows.map((r) => (r[li] || '').trim() === pv ? 1 : 0);
+  } else urls = $('blist').value.split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
+  if (!urls.length) { $('bout').innerHTML = '<div class="note">Нет адресов для проверки.</div>'; return; }
+  const cut = urls.length > 20000; if (cut) { urls = urls.slice(0, 20000); if (labels) labels = labels.slice(0, 20000); }
+  $('bout').innerHTML = '<p class="muted" style="margin-top:20px">Проверяю ' + urls.length + ' адресов…</p>';
+  await whenReady();
+  const t0 = performance.now();
+  ask({ type: 'batch', urls }, (m) => {
+    if (m.type === 'batchProgress') $('bout').innerHTML = '<p class="muted" style="margin-top:20px">Проверено ' + m.done + ' из ' + urls.length + '…</p>';
+    if (m.type === 'batch') { lastBatch = { urls, p: m.p, labels, reasons: {} }; renderBatch(cut, performance.now() - t0); }
+  });
+});
+function auc(y, p) {
+  const a = p.map((v, i) => [v, y[i]]).sort((x, z) => x[0] - z[0]); let rank = 0, sumPos = 0, nPos = 0, i = 0;
+  while (i < a.length) { let j = i; while (j < a.length && a[j][0] === a[i][0]) j++; const r = (i + j + 1) / 2; for (let k = i; k < j; k++) if (a[k][1]) { sumPos += r; nPos++; } i = j; }
+  const nNeg = a.length - nPos; return nPos && nNeg ? (sumPos - nPos * (nPos + 1) / 2) / (nPos * nNeg) : NaN;
+}
+function renderBatch(cut, ms) {
+  const B = lastBatch, n = B.urls.length, ph = B.p.filter((p) => p >= .5).length;
+  let html = (cut ? '<div class="note">Проверены первые 20 000 строк.</div>' : '') + '<div class="grid3"><div class="stat">Проверено адресов<b>' + n + '</b><span class="small muted">за ' + (ms / 1000).toFixed(1).replace('.', ',') + ' с</span></div><div class="stat" style="border-top:4px solid var(--up)">Похоже на фишинг<b>' + ph + '</b><span class="small muted">' + pct(ph / n, 0) + '</span></div><div class="stat" style="border-top:4px solid #0aac23">Похоже на легитимные<b>' + (n - ph) + '</b><span class="small muted">' + pct((n - ph) / n, 0) + '</span></div></div>';
+  if (B.labels) {
+    const y = B.labels; let tp = 0, fp = 0, tn = 0, fn = 0;
+    B.p.forEach((p, i) => { const pr = p >= .5 ? 1 : 0; if (pr && y[i]) tp++; else if (pr) fp++; else if (y[i]) fn++; else tn++; });
+    const prec = tp / (tp + fp || 1), rec = tp / (tp + fn || 1), f1 = 2 * prec * rec / (prec + rec || 1), A = auc(y, B.p);
+    html += '<div class="panel" style="margin-top:20px"><h2>Качество на ваших данных</h2><div class="grid3">' + [['Accuracy', (tp + tn) / n], ['Precision', prec], ['Recall', rec], ['F1', f1], ['ROC-AUC', A]].map((x) => '<div class="stat" style="background:var(--bg)">' + x[0] + '<b>' + (isNaN(x[1]) ? '—' : x[1].toFixed(3)) + '</b></div>').join('') + '</div>' +
+      '<div class="scroll" style="margin-top:14px"><table style="max-width:560px"><thead><tr><th></th><th>Предсказано: легитимный</th><th>Предсказано: фишинг</th></tr></thead><tbody><tr><td>На самом деле легитимный</td><td>' + tn + '</td><td>' + fp + '</td></tr><tr><td>На самом деле фишинг</td><td>' + fn + '</td><td>' + tp + '</td></tr></tbody></table></div>' +
+      '<p class="small muted">Если эти адреса были в обучающей выборке (например, data/own_urls.csv), метрики будут завышены. Честная оценка — на новых адресах.</p></div>';
+  }
+  const show = Math.min(n, 300);
+  html += '<div class="panel" style="margin-top:20px"><div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center"><h2>Результаты</h2><div style="display:flex;gap:8px;flex-wrap:wrap"><button id="bdl">Скачать CSV</button><button id="bcp">Копировать CSV</button></div></div>' +
+    (n > show ? '<p class="small muted">Показаны первые ' + show + ' строк, в CSV — все.</p>' : '') +
+    '<div class="scroll"><table class="stack" style="margin-top:10px"><thead><tr><th>Адрес</th><th>Вероятность фишинга</th><th>Вердикт</th><th style="text-align:left">Главная причина</th></tr></thead><tbody>' +
+    B.urls.slice(0, show).map((u, i) => { const p = B.p[i], b = band(p); return '<tr><td class="mono" style="font-size:13px;overflow-wrap:anywhere">' + esc(E.prepare(u)) + '</td><td><span class="pb"><i style="width:' + (p * 100).toFixed(1) + '%;background:var(--' + (b === 'hi' ? 'up' : b === 'mid' ? 'mid' : 'lo') + ')"></i></span>' + pct(p) + '</td><td><span class="badge" style="color:var(--' + b + ');border:1px solid currentColor">' + (p >= .5 ? 'Фишинг' : 'Легитимный') + '</span></td><td style="text-align:left" id="rr' + i + '">' + (i < 30 ? '<span class="muted">…</span>' : '<button class="small" data-ex="' + i + '" style="min-height:36px">Объяснить</button>') + '</td></tr>'; }).join('') + '</tbody></table></div></div>';
+  $('bout').innerHTML = html;
+  $('bdl').onclick = downloadBatch; $('bcp').onclick = copyBatch;
+  for (let i = 0; i < Math.min(30, show); i++) explainRow(i);
+}
+function explainRow(i) {
+  const B = lastBatch; const cell = $('rr' + i); if (cell) cell.innerHTML = '<span class="muted">считаю…</span>';
+  ask({ type: 'explainOne', url: B.urls[i] }, (m) => {
+    if (m.type !== 'explainOne' || B !== lastBatch) return;
+    const s = m.shap, ph = B.p[i] >= .5; let j = 0; for (let k = 1; k < 26; k++) if (ph ? s[k] > s[j] : s[k] < s[j]) j = k;
+    const f = E.extract(E.prepare(B.urls[i])); B.reasons[i] = (s[j] > 0 ? '▲ ' : '▼ ') + reason(C[j], f[C[j]], false);
+    const c = $('rr' + i); if (c) c.textContent = B.reasons[i];
+  });
+}
+$('bout').addEventListener('click', (e) => { const b = e.target.closest('[data-ex]'); if (b) explainRow(+b.dataset.ex); });
+function batchCSV() {
+  const B = lastBatch, q = (s) => '"' + String(s).replace(/"/g, '""') + '"';
+  return 'url,phishing_probability,verdict,main_reason' + (B.labels ? ',label' : '') + '\n' + B.urls.map((u, i) => [q(E.prepare(u)), B.p[i].toFixed(4), B.p[i] >= .5 ? 'phishing' : 'legitimate', q(B.reasons[i] || '')].concat(B.labels ? [B.labels[i]] : []).join(',')).join('\n');
+}
+async function downloadBatch() {
+  try { const d = await window.claude?.use?.('downloads'); if (d) { await d.save({ filename: 'phishing_check_results.csv', data: batchCSV() }); return; } } catch (e) {}
+  if (!window.claude) { // обычный сайт (например, GitHub Pages): скачиваем файл напрямую
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + batchCSV()], { type: 'text/csv' }));
+    a.download = 'phishing_check_results.csv'; document.body.appendChild(a); a.click(); a.remove(); return;
+  }
+  copyBatch();
+}
+async function copyBatch() { try { await navigator.clipboard.writeText(batchCSV()); $('bcp').textContent = 'Скопировано'; } catch (e) { $('bcp').textContent = 'Не удалось скопировать'; } }
+
+/* ---------- результаты ---------- */
+let resDone = false;
+async function renderResults() {
+  if (resDone) return; resDone = true;
+  try { RES = await (await fetch('results.json')).json(); } catch (e) { $('resWrap').insertAdjacentHTML('beforeend', '<div class="note">Не удалось загрузить результаты.</div>'); return; }
+  const MN = { rf: 'Random Forest', xgb: 'XGBoost', lgbm: 'LightGBM' };
+  const rf = RES.comparison.find((r) => r.model === 'rf');
+  let h = '<div class="grid3">' + [['Accuracy', rf.accuracy], ['Precision', rf.precision], ['Recall', rf.recall], ['F1', rf.f1], ['ROC-AUC', rf.roc_auc]].map((x) => '<div class="stat"' + (x[0] === 'F1' ? ' style="border-top:4px solid var(--acc)"' : '') + '>' + x[0] + '<b>' + x[1].toFixed(3) + '</b><span class="small muted">Random Forest</span></div>').join('') + '</div>';
+  h += '<div class="panel" style="margin-top:20px"><h2>Три модели почти равны: разница около одного пункта F1</h2><div class="scroll"><table style="margin-top:12px;min-width:680px"><thead><tr><th>Модель</th><th>Accuracy</th><th>Precision</th><th>Recall</th><th>F1</th><th>ROC-AUC</th><th>Обучение, с</th><th>мс / URL</th></tr></thead><tbody>' +
+    RES.comparison.map((r) => '<tr><td>' + MN[r.model] + (r.model === 'rf' ? ' <span class="small" style="color:var(--accInk)">на сайте</span>' : '') + '</td><td>' + r.accuracy.toFixed(3) + '</td><td>' + r.precision.toFixed(3) + '</td><td>' + r.recall.toFixed(3) + '</td><td>' + r.f1.toFixed(3) + '</td><td>' + r.roc_auc.toFixed(3) + '</td><td>' + Math.round(r.train_seconds) + '</td><td>' + r.ms_per_url_predict.toFixed(3) + '</td></tr>').join('') + '</tbody></table></div><p class="small muted">Порог 0,5. Время обучения включает подбор гиперпараметров (12 кандидатов, 3-кратная проверка с группировкой по доменам). Модель на сайте переобучена локально с подбором гиперпараметров: подбор выбрал 500 деревьев (в основном запуске — 200), F1 ' + RES.demo_metrics.f1.toFixed(3) + '.</p></div>';
+  const X = RES.cross, set = [['общий тест', '#2a78d6'], ['URL-Phish → наш набор', '#f47230'], ['наш набор → URL-Phish', '#00a888']];
+  h += '<div class="panel" style="margin-top:20px"><h2>На чужом источнике качество падает</h2><div style="display:flex;flex-wrap:wrap;gap:14px;margin:14px 0;font-size:13px">' + set.map((s) => '<span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:' + s[1] + '"></span> ' + s[0] + '</span>').join('') + '</div>' +
+    ['rf', 'xgb', 'lgbm'].map((m) => { const v = [RES.comparison.find((r) => r.model === m).f1, X[m + ': train=urlphish -> test=own'].f1, X[m + ': train=own -> test=urlphish'].f1];
+      return '<div style="display:grid;grid-template-columns:130px minmax(0,1fr);gap:12px;align-items:center;margin-bottom:14px"><b style="font-size:14px">' + MN[m] + '</b><div>' + v.map((x, i) => '<div style="display:flex;align-items:center;gap:10px;margin:3px 0"><div style="flex:1;height:16px;background:var(--bg);border-radius:4px"><div style="height:100%;width:' + (x * 100).toFixed(1) + '%;background:' + set[i][1] + ';border-radius:0 4px 4px 0"></div></div><span class="mono small" style="width:44px">' + x.toFixed(3) + '</span></div>').join('') + '</div></div>'; }).join('') +
+    '<p>F1 на общем тесте 0,86–0,87, при переносе 0,60–0,73. Модели, обученные на нашем наборе, на URL-Phish почти угадывают (ROC-AUC ≈ 0,55). Поэтому в дипломе проверяется устойчивость объяснений между наборами данных.</p></div>';
+  h += '<div class="cols"><div class="panel main"><h2>Объяснения трёх моделей согласованы</h2><div class="scroll"><table style="margin-top:12px"><thead><tr><th>Пара моделей</th><th>Spearman ρ</th><th>Общие в топ-10</th></tr></thead><tbody>' +
+    Object.entries(RES.agreement).map(([k, v]) => '<tr><td>' + k.split(' vs ').map((x) => MN[x.trim()]).join(' vs ') + '</td><td>' + v.spearman.toFixed(3) + '</td><td>' + v.top10_overlap + ' / 10</td></tr>').join('') + '</tbody></table></div><p class="small muted">Модели обучены на одних данных; устойчивость между наборами — следующий этап.</p></div>' +
+    '<div class="panel side"><h3>Самые влиятельные признаки</h3><ol style="padding-left:20px;margin:10px 0 0"><li>Случайность имени домена</li><li>Доля цифр</li><li>Количество цифр</li><li>Длина имени домена</li><li>Случайность всего адреса</li><li>Количество поддоменов (больше — ниже риск)</li></ol></div></div>';
+  h += '<div class="panel" style="margin-top:20px"><div style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;justify-content:space-between"><h2>Глобальные объяснения SHAP</h2><div class="tabs" role="tablist" id="shapTabs"><button role="tab" aria-selected="true" data-m="rf">Random Forest</button><button role="tab" aria-selected="false" data-m="xgb">XGBoost</button><button role="tab" aria-selected="false" data-m="lgbm">LightGBM</button></div></div><img id="shapImg" src="shap_summary_rf.png" alt="SHAP summary plot для Random Forest" style="width:100%;max-width:760px;display:block;margin:16px auto 0;background:#fff;border-radius:10px"></div>' +
+    '<div class="cols"><div class="panel" style="flex:1 1 420px"><h3>ROC-кривые</h3><img src="roc_curves.png" alt="ROC-кривые трёх моделей" style="width:100%;background:#fff;border-radius:10px;margin-top:10px"></div><div class="panel" style="flex:1 1 420px"><h3>Матрицы ошибок</h3><img src="confusion_matrices.png" alt="Матрицы ошибок трёх моделей" style="width:100%;background:#fff;border-radius:10px;margin-top:10px"></div></div>';
+  $('resWrap').insertAdjacentHTML('beforeend', h);
+  $('shapTabs').addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; $('shapTabs').querySelectorAll('button').forEach((x) => x.setAttribute('aria-selected', x === b)); $('shapImg').src = 'shap_summary_' + b.dataset.m + '.png'; $('shapImg').alt = 'SHAP summary plot для ' + b.textContent; });
+}
+
+/* ---------- тест понимания ---------- */
+let T = { stage: 'intro' };
+async function renderTest() {
+  const W = $('testWrap');
+  if (!QS) { try { QS = await (await fetch('test_questions.json')).json(); } catch (e) { W.innerHTML = '<div class="note">Не удалось загрузить вопросы.</div>'; return; } }
+  if (T.stage === 'intro') {
+    W.innerHTML = '<h1>Тест понимания объяснений</h1><p class="lead">Функция для будущего исследования с участниками (запланировано на апрель): проверить, понятны ли людям объяснения модели (цель 6 и гипотеза H4 — не меньше 70% правильных ответов). Сейчас тест можно пройти в пробном режиме. Вы увидите ' + QS.length + ' адресов с объяснением, но без вердикта. Около 3 минут.</p>' +
+      '<form id="tStart" class="panel" style="margin-top:24px;max-width:620px;display:flex;flex-direction:column;gap:14px"><label>Имя или код участника<input id="tPid" style="width:100%;margin-top:6px" required></label>' +
+      '<fieldset style="border:0;padding:0;margin:0"><legend style="margin-bottom:6px">Вид объяснения</legend>' + [['auto', 'Назначить случайно (для исследования)'], ['simple', 'Простое объяснение'], ['shap', 'Для аналитика (SHAP)']].map((x, i) => '<label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="radio" name="tLvl" value="' + x[0] + '"' + (i ? '' : ' checked') + '> ' + x[1] + '</label>').join('') + '</fieldset>' +
+      '<button class="pri" type="submit">Начать тест</button></form><div id="tSummary"></div>';
+    $('tStart').addEventListener('submit', (e) => {
+      e.preventDefault(); const pid = $('tPid').value.trim(); if (!pid) return;
+      let lvl = document.querySelector('input[name=tLvl]:checked').value; if (lvl === 'auto') lvl = Math.random() < .5 ? 'simple' : 'shap';
+      const order = QS.map((_, i) => i).sort(() => Math.random() - .5);
+      T = { stage: 'run', pid, lvl, i: 0, order, answers: [], q: makeQ(order[0]) }; renderTest();
+    });
+    renderSummary();
+    return;
+  }
+  if (T.stage === 'run') {
+    const q = T.q, d = QS[T.order[T.i]];
+    const expl = T.lvl === 'simple' ? simpleHTML(d) : barsHTML(d);
+    W.innerHTML = '<p class="small muted">Вопрос ' + (T.i + 1) + ' из ' + QS.length + '</p><div style="height:6px;background:var(--line);border-radius:3px"><div style="height:100%;width:' + (T.i / QS.length * 100) + '%;background:var(--acc);border-radius:3px"></div></div>' +
+      '<p class="mono" style="font-size:18px;margin:22px 0 6px;overflow-wrap:anywhere">' + esc(d.url) + '</p><div class="panel" style="margin-top:12px"><h3>' + (T.lvl === 'simple' ? 'Простое объяснение' : 'Для аналитика (SHAP)') + '</h3>' + expl + '</div>' +
+      '<form id="tQ" class="panel" style="margin-top:16px;display:flex;flex-direction:column;gap:16px">' +
+      '<fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">1. Что, по-вашему, решила модель?</legend>' + [['phish', 'Похоже на фишинг'], ['legit', 'Похоже на легитимную ссылку']].map((x) => '<label style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="radio" name="a1" value="' + x[0] + '"> ' + x[1] + '</label>').join('') + '</fieldset>' +
+      '<fieldset style="border:0;padding:0;margin:0"><legend style="font-weight:600;margin-bottom:6px">2. Какой признак сильнее всего ПОВЫСИЛ оценку фишинга?</legend>' + q.options.map((o) => '<label style="display:flex;gap:8px;align-items:center;min-height:40px"><input type="radio" name="a2" value="' + o + '"> ' + esc(o === 'none' ? 'Ни один признак не повысил оценку' : (T.lvl === 'simple' ? reason(C[o], d.x[o], false) : NAMES[C[o]])) + '</label>').join('') + '</fieldset>' +
+      '<label style="font-weight:600">3. Насколько понятно объяснение? <span class="muted" style="font-weight:400">1 — совсем непонятно, 5 — полностью понятно</span><input type="range" id="a3" min="1" max="5" value="3" style="width:100%;margin-top:8px"></label>' +
+      '<div id="tWarn"></div><button class="pri" type="submit">Ответить и дальше</button></form>';
+    $('tQ').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const a1 = document.querySelector('input[name=a1]:checked'), a2 = document.querySelector('input[name=a2]:checked');
+      if (!a1 || !a2) { $('tWarn').innerHTML = '<div class="note">Ответьте на оба вопроса.</div>'; return; }
+      T.answers.push({ participant: T.pid, level: T.lvl, url: d.url, model_proba: +d.p.toFixed(4), verdict_answer: a1.value, verdict_correct: +(a1.value === q.verdict), feature_answer: a2.value === 'none' ? 'none' : C[+a2.value], feature_true: q.correct === 'none' ? 'none' : C[q.correct], feature_correct: +(a2.value === String(q.correct)), clarity_1_5: +$('a3').value, timestamp: new Date().toISOString() });
+      T.i++;
+      if (T.i >= QS.length) { T.stage = 'done'; saveAnswers(); } else T.q = makeQ(T.order[T.i]);
+      renderTest(); scrollTo(0, 0);
+    });
+    return;
+  }
+  const A = T.answers, c = A.reduce((s, a) => s + a.verdict_correct + a.feature_correct, 0), t = A.length * 2;
+  W.innerHTML = '<h1>Спасибо!</h1><p class="lead">Правильных ответов: ' + c + ' из ' + t + ' (' + pct(c / t, 0) + '). Цель исследования — не меньше 70%.</p><p id="tSaved" class="muted"></p>' +
+    '<div class="panel" style="margin-top:16px"><h3>Разбор</h3><div class="scroll"><table class="stack" style="margin-top:8px"><thead><tr><th>Адрес</th><th style="text-align:left">Вердикт</th><th style="text-align:left">Главный признак: ваш ответ / верный</th></tr></thead><tbody>' +
+    A.map((a) => '<tr><td class="mono" style="font-size:13px;overflow-wrap:anywhere">' + esc(a.url) + '</td><td style="text-align:left">' + (a.verdict_correct ? 'верно' : 'неверно') + '</td><td style="text-align:left">' + (a.feature_correct ? 'верно' : 'неверно') + ' — ' + esc(a.feature_answer === 'none' ? 'ни один' : NAMES[a.feature_answer]) + ' / ' + esc(a.feature_true === 'none' ? 'ни один' : NAMES[a.feature_true]) + '</td></tr>').join('') + '</tbody></table></div></div>' +
+    '<div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:16px"><button id="tCopy">Копировать ответы (CSV)</button><button id="tAgain" class="pri">Пройти заново</button></div><div id="tSummary"></div>';
+  $('tAgain').onclick = () => { T = { stage: 'intro' }; renderTest(); };
+  $('tCopy').onclick = async () => { try { await navigator.clipboard.writeText(answersCSV(A)); $('tCopy').textContent = 'Скопировано'; } catch (e) { $('tCopy').textContent = 'Не удалось скопировать'; } };
+  renderSummary();
+}
+function makeQ(k) {
+  const d = QS[k], idx = C.map((_, i) => i), pos = idx.filter((i) => d.shap[i] > 0).sort((a, b) => d.shap[b] - d.shap[a]);
+  const correct = pos.length ? pos[0] : 'none';
+  const pool = idx.sort((a, b) => Math.abs(d.shap[b]) - Math.abs(d.shap[a])).slice(0, 8).filter((i) => i !== correct).sort(() => Math.random() - .5).slice(0, 3);
+  const options = pool.concat(correct === 'none' ? [] : [correct]).sort(() => Math.random() - .5).map(String).concat(['none']);
+  return { verdict: d.p >= .5 ? 'phish' : 'legit', correct: correct === 'none' ? 'none' : String(correct), options };
+}
+function simpleHTML(d) {
+  const idx = C.map((_, i) => i), pos = idx.filter((i) => d.shap[i] > 0).sort((a, b) => d.shap[b] - d.shap[a]).slice(0, 3), neg = idx.filter((i) => d.shap[i] < 0).sort((a, b) => d.shap[a] - d.shap[b]).slice(0, 3);
+  const li = (i, up) => '<li><span class="m" style="color:var(--' + (up ? 'up' : 'down') + ')" aria-hidden="true">' + (up ? '▲' : '▼') + '</span><span>' + esc(reason(C[i], d.x[i])) + '</span></li>';
+  return (pos.length ? '<p style="margin:12px 0 0;font-weight:600">Повышает риск <span class="small muted" style="font-weight:400">сначала самое важное</span></p><ul class="rs">' + pos.map((i) => li(i, true)).join('') + '</ul>' : '') + (neg.length ? '<p style="margin:0;font-weight:600">Снижает риск <span class="small muted" style="font-weight:400">сначала самое важное</span></p><ul class="rs">' + neg.map((i) => li(i, false)).join('') + '</ul>' : '');
+}
+function barsHTML(d) {
+  const idx = C.map((_, i) => i).sort((a, b) => Math.abs(d.shap[b]) - Math.abs(d.shap[a])).slice(0, 8), max = Math.abs(d.shap[idx[0]]) || 1;
+  return '<div style="display:flex;gap:16px;margin:12px 0 6px;font-size:13px"><span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--up)"></span> Повышает риск</span><span><span style="display:inline-block;width:12px;height:12px;border-radius:3px;background:var(--down)"></span> Снижает риск</span></div>' +
+    idx.map((i) => { const v = d.shap[i], w = Math.abs(v) / max * 45; return '<div class="bar"><span class="lab">' + NAMES[C[i]] + '</span><span class="tr"><span class="f" style="background:var(--' + (v > 0 ? 'up' : 'down') + ');' + (v > 0 ? 'left:45%' : 'right:55%') + ';width:' + w.toFixed(1) + '%"></span></span><span class="v">' + (v > 0 ? '+' : '−') + (Math.abs(v) * 100).toFixed(1) + '</span></div>'; }).join('');
+}
+const answersCSV = (A) => Object.keys(A[0]).join(',') + '\n' + A.map((a) => Object.values(a).map((v) => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
+async function getDb() { try { return await Promise.race([window.claude?.use?.('db'), new Promise((r) => setTimeout(() => r(null), 8000))]); } catch (e) { return null; } }
+async function saveAnswers() {
+  const db = await getDb(), el = () => $('tSaved');
+  if (!db) { if (el()) el().textContent = 'Ответы не отправлены автоматически: скопируйте их кнопкой ниже и передайте команде.'; return; }
+  try {
+    const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+    await db.doc('answers/' + id).set({ answers: T.answers });
+    if (el()) el().textContent = 'Ответы сохранены для команды проекта.'; renderSummary();
+  } catch (e) { if (el()) el().textContent = 'Ответы не отправлены автоматически: скопируйте их кнопкой ниже и передайте команде.'; }
+}
+async function renderSummary() {
+  const box = $('tSummary'); if (!box) return;
+  const db = await getDb(); if (!db) return;
+  try {
+    const snap = await db.collection('answers').get();
+    const all = []; snap.docs.forEach((d) => { const v = d.data(); (v.answers || []).forEach((a) => all.push(a)); });
+    if (!all.length || !$('tSummary')) return;
+    const g = {}; all.forEach((a) => { const k = a.level; g[k] = g[k] || { p: new Set(), v: 0, f: 0, c: 0, n: 0 }; g[k].p.add(a.participant); g[k].v += a.verdict_correct; g[k].f += a.feature_correct; g[k].c += a.clarity_1_5; g[k].n++; });
+    $('tSummary').innerHTML = '<div class="panel" style="margin-top:24px"><h2>Сводка по всем участникам</h2><div class="scroll"><table style="margin-top:10px"><thead><tr><th>Вид объяснения</th><th>Участников</th><th>Вердикт верно</th><th>Главный признак верно</th><th>Всего верно</th><th>Понятность, 1–5</th></tr></thead><tbody>' +
+      Object.entries(g).map(([k, v]) => '<tr><td>' + (k === 'simple' ? 'Простое' : 'Для аналитика (SHAP)') + '</td><td>' + v.p.size + '</td><td>' + pct(v.v / v.n, 0) + '</td><td>' + pct(v.f / v.n, 0) + '</td><td>' + pct((v.v + v.f) / (2 * v.n), 0) + '</td><td>' + (v.c / v.n).toFixed(1).replace('.', ',') + '</td></tr>').join('') +
+      '</tbody></table></div><p class="small muted">Цель H4: не меньше 70% правильных ответов.</p><button id="tAll" style="margin-top:8px">Копировать все ответы (CSV)</button></div>';
+    $('tAll').onclick = async () => { try { await navigator.clipboard.writeText(answersCSV(all)); $('tAll').textContent = 'Скопировано'; } catch (e) {} };
+  } catch (e) {}
+}
+
+route();
+runCheck();
+}
+</script>
+</body>
+</html>
